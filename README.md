@@ -248,6 +248,27 @@ Works in all modern browsers:
 - [ ] Database storage (SQLite)
 - [ ] Candlestick charts
 
+## Contributing
+
+We welcome contributions! 🎉
+
+See [CONTRIBUTING.md](CONTRIBUTING.md) for guidelines on:
+- Reporting issues
+- Submitting pull requests
+- Development setup
+- Code style
+
+Quick start for contributors:
+```bash
+# Fork and clone the repo
+git clone https://github.com/YOUR_USERNAME/ddog-stocks.git
+cd ddog-stocks
+
+# Install and run
+yarn install
+yarn start
+```
+
 ## License
 
 MIT - Feel free to use and modify!
