@@ -1,11 +1,13 @@
 let chart = null;
 let currentData = null;
+let currentDataUSD = null;
 let currentTimeRange = 30; // Default to 1 month
+let showUSD = false;
 
 // Initialize the app
 document.addEventListener('DOMContentLoaded', () => {
     // Set up time range button listeners
-    const timeButtons = document.querySelectorAll('.time-btn');
+    const timeButtons = document.querySelectorAll('.time-btn:not(#toggleUSD)');
     timeButtons.forEach(btn => {
         btn.addEventListener('click', () => {
             // Remove active class from all buttons
@@ -17,6 +19,19 @@ document.addEventListener('DOMContentLoaded', () => {
             // Load new data
             loadStockData();
         });
+    });
+
+    // Set up USD toggle button
+    document.getElementById('toggleUSD').addEventListener('click', () => {
+        showUSD = !showUSD;
+        const btn = document.getElementById('toggleUSD');
+        btn.textContent = showUSD ? '- USD' : '+ USD';
+        btn.style.background = showUSD ? '#1a73e8' : '#f8f9fa';
+        btn.style.color = showUSD ? '#fff' : '#5f6368';
+
+        if (currentData && currentDataUSD) {
+            updateChart(currentData, currentDataUSD);
+        }
     });
 
     // Initial load
@@ -43,12 +58,13 @@ async function loadStockData() {
         ]);
 
         // Data is already in EUR from the backend
-        currentData = stockData;
+        currentData = stockData.eur;
+        currentDataUSD = stockData.usd;
 
         // Update chart and stats
-        updateChart(stockData);
-        updatePriceDisplay(stockData);
-        updateStats(stockData, exchangeRate);
+        updateChart(currentData, currentDataUSD);
+        updatePriceDisplay(currentData);
+        updateStats(currentData, exchangeRate);
 
         loadingEl.style.display = 'none';
     } catch (error) {
@@ -78,8 +94,8 @@ async function fetchStockData(symbol, startDate, endDate) {
     // Store last update time
     document.getElementById('lastUpdate').textContent = new Date(data.cacheDate).toLocaleString();
 
-    // Data is already converted to EUR by the backend
-    return data.data.map(item => ({
+    // Return both EUR and USD data
+    const eurData = data.data.map(item => ({
         date: item.date,
         price: item.close, // Already in EUR
         open: item.open,
@@ -87,6 +103,19 @@ async function fetchStockData(symbol, startDate, endDate) {
         low: item.low,
         exchangeRate: item.exchangeRate
     }));
+
+    const usdData = data.data.map(item => ({
+        date: item.date,
+        price: item.close / item.exchangeRate, // Convert back to USD
+        open: item.open / item.exchangeRate,
+        high: item.high / item.exchangeRate,
+        low: item.low / item.exchangeRate
+    }));
+
+    return {
+        eur: eurData,
+        usd: usdData
+    };
 }
 
 async function fetchExchangeRate() {
@@ -131,39 +160,64 @@ function updatePriceDisplay(data) {
     changePercentEl.textContent = '(' + Math.abs(changePercent).toFixed(2) + '%)';
 }
 
-function updateChart(data) {
+function updateChart(dataEUR, dataUSD) {
     const ctx = document.getElementById('stockChart').getContext('2d');
 
     if (chart) {
         chart.destroy();
     }
 
-    const labels = data.map(item => item.date);
-    const prices = data.map(item => item.price);
+    const labels = dataEUR.map(item => item.date);
+    const pricesEUR = dataEUR.map(item => item.price);
+    const pricesUSD = dataUSD.map(item => item.price);
 
     // Determine if prices are going up or down for color
-    const firstPrice = prices[0];
-    const lastPrice = prices[prices.length - 1];
+    const firstPrice = pricesEUR[0];
+    const lastPrice = pricesEUR[pricesEUR.length - 1];
     const isPositive = lastPrice >= firstPrice;
-    const lineColor = isPositive ? '#0f9d58' : '#d93025';
+    const lineColorEUR = isPositive ? '#0f9d58' : '#d93025';
+
+    // Build datasets
+    const datasets = [{
+        label: 'EUR',
+        data: pricesEUR,
+        borderColor: lineColorEUR,
+        backgroundColor: 'transparent',
+        borderWidth: 2,
+        fill: false,
+        tension: 0,
+        pointRadius: 0,
+        pointHoverRadius: 5,
+        pointHoverBackgroundColor: lineColorEUR,
+        pointHoverBorderColor: '#fff',
+        pointHoverBorderWidth: 2,
+        yAxisID: 'y'
+    }];
+
+    // Add USD dataset if toggled
+    if (showUSD) {
+        datasets.push({
+            label: 'USD',
+            data: pricesUSD,
+            borderColor: '#1a73e8',
+            backgroundColor: 'transparent',
+            borderWidth: 2,
+            fill: false,
+            tension: 0,
+            pointRadius: 0,
+            pointHoverRadius: 5,
+            pointHoverBackgroundColor: '#1a73e8',
+            pointHoverBorderColor: '#fff',
+            pointHoverBorderWidth: 2,
+            yAxisID: 'y1'
+        });
+    }
 
     chart = new Chart(ctx, {
         type: 'line',
         data: {
             labels: labels,
-            datasets: [{
-                data: prices,
-                borderColor: lineColor,
-                backgroundColor: 'transparent',
-                borderWidth: 2,
-                fill: false,
-                tension: 0,
-                pointRadius: 0,
-                pointHoverRadius: 5,
-                pointHoverBackgroundColor: lineColor,
-                pointHoverBorderColor: '#fff',
-                pointHoverBorderWidth: 2
-            }]
+            datasets: datasets
         },
         options: {
             responsive: true,
@@ -174,7 +228,19 @@ function updateChart(data) {
             },
             plugins: {
                 legend: {
-                    display: false
+                    display: showUSD,
+                    position: 'top',
+                    align: 'end',
+                    labels: {
+                        boxWidth: 12,
+                        boxHeight: 2,
+                        padding: 15,
+                        font: {
+                            size: 12
+                        },
+                        color: '#5f6368',
+                        usePointStyle: false
+                    }
                 },
                 tooltip: {
                     enabled: true,
@@ -186,7 +252,7 @@ function updateChart(data) {
                     borderColor: '#5f6368',
                     borderWidth: 1,
                     padding: 12,
-                    displayColors: false,
+                    displayColors: showUSD,
                     titleFont: {
                         size: 12,
                         weight: 'normal'
@@ -204,7 +270,8 @@ function updateChart(data) {
                             });
                         },
                         label: function(context) {
-                            return '€' + context.parsed.y.toFixed(2);
+                            const currency = context.dataset.label === 'USD' ? '$' : '€';
+                            return context.dataset.label + ': ' + currency + context.parsed.y.toFixed(2);
                         }
                     }
                 }
@@ -227,6 +294,24 @@ function updateChart(data) {
                     grid: {
                         color: '#f1f3f4',
                         drawBorder: false
+                    }
+                },
+                y1: {
+                    display: showUSD,
+                    position: 'left',
+                    beginAtZero: false,
+                    ticks: {
+                        callback: function(value) {
+                            return '$' + value.toFixed(0);
+                        },
+                        font: {
+                            size: 11
+                        },
+                        color: '#1a73e8',
+                        maxTicksLimit: 6
+                    },
+                    grid: {
+                        display: false
                     }
                 },
                 x: {

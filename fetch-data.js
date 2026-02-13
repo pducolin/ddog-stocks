@@ -1,4 +1,5 @@
-// Script to fetch and store 5 years of DDOG stock data and USD/EUR rates locally
+// Script to fetch and store DDOG stock data and USD/EUR rates locally
+// Supports both full fetch (5 years) and incremental updates (only new days)
 const fetch = require('node-fetch');
 const fs = require('fs').promises;
 const path = require('path');
@@ -7,13 +8,38 @@ const DATA_DIR = path.join(__dirname, 'data');
 const STOCK_DATA_FILE = path.join(DATA_DIR, 'ddog-stock-data.json');
 const EXCHANGE_RATES_FILE = path.join(DATA_DIR, 'usd-eur-rates.json');
 
-// Fetch DDOG stock data for the past 5 years
-async function fetchStockData() {
-    console.log('📊 Fetching DDOG stock data...');
+// Check if data files exist
+async function dataExists() {
+    try {
+        await fs.access(STOCK_DATA_FILE);
+        await fs.access(EXCHANGE_RATES_FILE);
+        return true;
+    } catch {
+        return false;
+    }
+}
 
-    const endDate = new Date();
-    const startDate = new Date();
-    startDate.setFullYear(startDate.getFullYear() - 5);
+// Load existing data
+async function loadExistingData() {
+    try {
+        const stockDataJson = await fs.readFile(STOCK_DATA_FILE, 'utf-8');
+        const ratesJson = await fs.readFile(EXCHANGE_RATES_FILE, 'utf-8');
+        return {
+            stockData: JSON.parse(stockDataJson),
+            exchangeRates: JSON.parse(ratesJson)
+        };
+    } catch (error) {
+        return null;
+    }
+}
+
+// Fetch DDOG stock data for a date range
+async function fetchStockData(startDate, endDate, isIncremental = false) {
+    if (isIncremental) {
+        console.log('📊 Fetching new DDOG stock data...');
+    } else {
+        console.log('📊 Fetching 5 years of DDOG stock data...');
+    }
 
     const period1 = Math.floor(startDate.getTime() / 1000);
     const period2 = Math.floor(endDate.getTime() / 1000);
@@ -44,17 +70,11 @@ async function fetchStockData() {
         })).filter(item => item.close !== null);
 
         console.log(`✅ Fetched ${stockData.length} days of DDOG stock data`);
-        console.log(`   Date range: ${stockData[0].date} to ${stockData[stockData.length - 1].date}`);
+        if (stockData.length > 0) {
+            console.log(`   Date range: ${stockData[0].date} to ${stockData[stockData.length - 1].date}`);
+        }
 
-        return {
-            symbol: 'DDOG',
-            currency: 'USD',
-            fetchedAt: new Date().toISOString(),
-            dataPoints: stockData.length,
-            startDate: stockData[0].date,
-            endDate: stockData[stockData.length - 1].date,
-            data: stockData
-        };
+        return stockData;
     } catch (error) {
         console.error('❌ Error fetching stock data:', error.message);
         throw error;
@@ -62,17 +82,14 @@ async function fetchStockData() {
 }
 
 // Fetch historical USD to EUR exchange rates
-async function fetchExchangeRates() {
-    console.log('💱 Fetching USD to EUR exchange rates...');
-
-    const endDate = new Date();
-    const startDate = new Date();
-    startDate.setFullYear(startDate.getFullYear() - 5);
+async function fetchExchangeRates(startDate, endDate, isIncremental = false) {
+    if (isIncremental) {
+        console.log('💱 Fetching new USD to EUR exchange rates...');
+    } else {
+        console.log('💱 Fetching USD to EUR exchange rates...');
+    }
 
     try {
-        // Use exchangerate.host API for historical data (free, no API key required)
-        const ratesData = {};
-
         // Fetch current rate
         const currentResponse = await fetch('https://api.exchangerate-api.com/v4/latest/USD');
         if (!currentResponse.ok) {
@@ -83,18 +100,23 @@ async function fetchExchangeRates() {
 
         console.log(`✅ Current USD/EUR rate: ${currentRate.toFixed(4)}`);
 
-        // For historical rates, we'll use a simplified approach:
-        // Fetch rates for key dates and interpolate for missing dates
+        // For historical rates, sample every 30 days
         const dates = [];
         let currentDate = new Date(startDate);
 
-        // Sample every 30 days to avoid rate limiting
         while (currentDate <= endDate) {
             dates.push(new Date(currentDate));
             currentDate.setDate(currentDate.getDate() + 30);
         }
 
+        // Add end date if not already included
+        if (dates.length === 0 || dates[dates.length - 1].getTime() !== endDate.getTime()) {
+            dates.push(new Date(endDate));
+        }
+
         console.log(`📅 Fetching rates for ${dates.length} sample dates...`);
+
+        const ratesData = {};
 
         // Fetch rates for sample dates with delay to avoid rate limiting
         for (let i = 0; i < dates.length; i++) {
@@ -102,7 +124,6 @@ async function fetchExchangeRates() {
             const dateStr = date.toISOString().split('T')[0];
 
             try {
-                // Use frankfurter.app for historical rates (free, no API key)
                 const url = `https://api.frankfurter.app/${dateStr}?from=USD&to=EUR`;
                 const response = await fetch(url);
 
@@ -122,9 +143,6 @@ async function fetchExchangeRates() {
         console.log('\n✅ Exchange rates fetched successfully');
 
         return {
-            baseCurrency: 'USD',
-            targetCurrency: 'EUR',
-            fetchedAt: new Date().toISOString(),
             currentRate: currentRate,
             historicalRates: ratesData,
             dataPoints: Object.keys(ratesData).length
@@ -133,6 +151,40 @@ async function fetchExchangeRates() {
         console.error('❌ Error fetching exchange rates:', error.message);
         throw error;
     }
+}
+
+// Merge new data with existing data
+function mergeStockData(existingData, newData) {
+    const existingDates = new Set(existingData.map(item => item.date));
+    const merged = [...existingData];
+
+    for (const item of newData) {
+        if (!existingDates.has(item.date)) {
+            merged.push(item);
+        }
+    }
+
+    // Sort by timestamp
+    merged.sort((a, b) => a.timestamp - b.timestamp);
+
+    return merged;
+}
+
+function mergeExchangeRates(existingRates, newRates) {
+    return {
+        baseCurrency: 'USD',
+        targetCurrency: 'EUR',
+        fetchedAt: new Date().toISOString(),
+        currentRate: newRates.currentRate,
+        historicalRates: {
+            ...existingRates.historicalRates,
+            ...newRates.historicalRates
+        },
+        dataPoints: Object.keys({
+            ...existingRates.historicalRates,
+            ...newRates.historicalRates
+        }).length
+    };
 }
 
 // Ensure data directory exists
@@ -149,20 +201,39 @@ async function ensureDataDirectory() {
 // Save data to JSON files
 async function saveData(stockData, exchangeRates) {
     try {
-        await fs.writeFile(STOCK_DATA_FILE, JSON.stringify(stockData, null, 2));
+        const stockDataToSave = {
+            symbol: 'DDOG',
+            currency: 'USD',
+            fetchedAt: new Date().toISOString(),
+            dataPoints: stockData.length,
+            startDate: stockData[0].date,
+            endDate: stockData[stockData.length - 1].date,
+            data: stockData
+        };
+
+        await fs.writeFile(STOCK_DATA_FILE, JSON.stringify(stockDataToSave, null, 2));
         console.log(`💾 Stock data saved to: ${STOCK_DATA_FILE}`);
 
-        await fs.writeFile(EXCHANGE_RATES_FILE, JSON.stringify(exchangeRates, null, 2));
+        const exchangeRatesToSave = {
+            baseCurrency: 'USD',
+            targetCurrency: 'EUR',
+            fetchedAt: new Date().toISOString(),
+            currentRate: exchangeRates.currentRate,
+            historicalRates: exchangeRates.historicalRates,
+            dataPoints: exchangeRates.dataPoints
+        };
+
+        await fs.writeFile(EXCHANGE_RATES_FILE, JSON.stringify(exchangeRatesToSave, null, 2));
         console.log(`💾 Exchange rates saved to: ${EXCHANGE_RATES_FILE}`);
 
         // Create a metadata file
         const metadata = {
             lastUpdated: new Date().toISOString(),
-            stockDataPoints: stockData.dataPoints,
+            stockDataPoints: stockData.length,
             exchangeRateDataPoints: exchangeRates.dataPoints,
             dateRange: {
-                start: stockData.startDate,
-                end: stockData.endDate
+                start: stockData[0].date,
+                end: stockData[stockData.length - 1].date
             }
         };
 
@@ -178,34 +249,104 @@ async function saveData(stockData, exchangeRates) {
 }
 
 // Main execution
-async function main() {
-    console.log('🚀 Starting data fetch process...\n');
+async function main(options = {}) {
+    const silent = options.silent || false;
+
+    if (!silent) {
+        console.log('🚀 Starting data fetch process...\n');
+    }
 
     try {
         await ensureDataDirectory();
 
-        const [stockData, exchangeRates] = await Promise.all([
-            fetchStockData(),
-            fetchExchangeRates()
-        ]);
+        const exists = await dataExists();
+        const existing = exists ? await loadExistingData() : null;
+
+        let stockData, exchangeRates;
+
+        if (!exists || options.force) {
+            // Full fetch - get 5 years of data
+            if (!silent) {
+                console.log('📥 No existing data found. Fetching 5 years of historical data...\n');
+            }
+
+            const endDate = new Date();
+            const startDate = new Date();
+            startDate.setFullYear(startDate.getFullYear() - 5);
+
+            const [newStockData, newExchangeRates] = await Promise.all([
+                fetchStockData(startDate, endDate, false),
+                fetchExchangeRates(startDate, endDate, false)
+            ]);
+
+            stockData = newStockData;
+            exchangeRates = newExchangeRates;
+        } else {
+            // Incremental fetch - only get new data
+            const lastDate = new Date(existing.stockData.endDate);
+            const today = new Date();
+            today.setHours(0, 0, 0, 0);
+
+            if (lastDate >= today) {
+                if (!silent) {
+                    console.log('✅ Data is already up to date!');
+                    console.log(`   Last update: ${existing.stockData.endDate}\n`);
+                }
+                return;
+            }
+
+            if (!silent) {
+                console.log(`📥 Updating data from ${existing.stockData.endDate} to today...\n`);
+            }
+
+            // Fetch only new data
+            const startDate = new Date(lastDate);
+            startDate.setDate(startDate.getDate() + 1); // Start from day after last date
+
+            const [newStockData, newExchangeRates] = await Promise.all([
+                fetchStockData(startDate, today, true),
+                fetchExchangeRates(startDate, today, true)
+            ]);
+
+            // Merge with existing data
+            stockData = mergeStockData(existing.stockData.data, newStockData);
+            exchangeRates = mergeExchangeRates(existing.exchangeRates, newExchangeRates);
+        }
 
         await saveData(stockData, exchangeRates);
 
-        console.log('\n✨ Data fetch completed successfully!');
-        console.log(`\n📊 Summary:`);
-        console.log(`   Stock data: ${stockData.dataPoints} days`);
-        console.log(`   Exchange rates: ${exchangeRates.dataPoints} sample dates`);
-        console.log(`   Date range: ${stockData.startDate} to ${stockData.endDate}`);
-        console.log(`\n💡 Run 'yarn start' to use the cached data`);
+        if (!silent) {
+            console.log('\n✨ Data fetch completed successfully!');
+            console.log(`\n📊 Summary:`);
+            console.log(`   Stock data: ${stockData.length} days`);
+            console.log(`   Exchange rates: ${exchangeRates.dataPoints} sample dates`);
+            console.log(`   Date range: ${stockData[0].date} to ${stockData[stockData.length - 1].date}`);
+        }
+
+        return {
+            success: true,
+            stockDataPoints: stockData.length,
+            dateRange: {
+                start: stockData[0].date,
+                end: stockData[stockData.length - 1].date
+            }
+        };
     } catch (error) {
         console.error('\n❌ Data fetch failed:', error.message);
-        process.exit(1);
+        return {
+            success: false,
+            error: error.message
+        };
     }
 }
 
 // Run if executed directly
 if (require.main === module) {
-    main();
+    main().then(result => {
+        if (!result.success) {
+            process.exit(1);
+        }
+    });
 }
 
-module.exports = { fetchStockData, fetchExchangeRates };
+module.exports = { main, dataExists };

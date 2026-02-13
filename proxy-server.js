@@ -2,9 +2,10 @@
 const express = require('express');
 const fs = require('fs').promises;
 const path = require('path');
+const { main: fetchData, dataExists } = require('./fetch-data');
 
 const app = express();
-const PORT = 3000;
+const PORT = process.env.PORT || 3000;
 
 const DATA_DIR = path.join(__dirname, 'data');
 const STOCK_DATA_FILE = path.join(DATA_DIR, 'ddog-stock-data.json');
@@ -199,14 +200,34 @@ app.listen(PORT, async () => {
     console.log(`📍 Server running at http://localhost:${PORT}`);
     console.log(`📊 Open http://localhost:${PORT}/index.html to view the app\n`);
 
-    const loaded = await loadCachedData();
+    // Check if data exists
+    const exists = await dataExists();
 
-    if (!loaded) {
-        console.log(`\n💡 To download data, run: yarn fetch-data\n`);
+    if (!exists) {
+        console.log('📥 No data found. Fetching initial data (this may take a minute)...\n');
+        const result = await fetchData({ silent: false });
+
+        if (result.success) {
+            await loadCachedData();
+            console.log(`\n✨ Ready to serve cached data!`);
+            console.log(`   Date range: ${cachedStockData.startDate} to ${cachedStockData.endDate}`);
+            console.log(`   Stock data points: ${cachedStockData.dataPoints}`);
+            console.log(`   Exchange rate points: ${cachedExchangeRates.dataPoints}\n`);
+        } else {
+            console.log(`\n❌ Failed to fetch data. Please run "yarn fetch-data" manually.\n`);
+        }
     } else {
-        console.log(`\n✨ Ready to serve cached data!`);
-        console.log(`   Date range: ${cachedStockData.startDate} to ${cachedStockData.endDate}`);
-        console.log(`   Stock data points: ${cachedStockData.dataPoints}`);
-        console.log(`   Exchange rate points: ${cachedExchangeRates.dataPoints}\n`);
+        // Data exists, try to update it
+        console.log('🔄 Checking for updates...\n');
+        await fetchData({ silent: true });
+
+        const loaded = await loadCachedData();
+
+        if (loaded) {
+            console.log(`\n✨ Ready to serve cached data!`);
+            console.log(`   Date range: ${cachedStockData.startDate} to ${cachedStockData.endDate}`);
+            console.log(`   Stock data points: ${cachedStockData.dataPoints}`);
+            console.log(`   Exchange rate points: ${cachedExchangeRates.dataPoints}\n`);
+        }
     }
 });
