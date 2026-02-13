@@ -1,0 +1,24 @@
+{
+  "name": "ddog-stock-viewer",
+  "version": "1.0.0",
+  "description": "Web app to view Datadog stock prices in EUR",
+  "main": "proxy-server.js",
+  "scripts": {
+    "start": "node proxy-server.js",
+    "serve": "python3 -m http.server 8000",
+    "dev": "node proxy-server.js",
+    "fetch-data": "node fetch-data.js"
+  },
+  "keywords": [
+    "stock",
+    "datadog",
+    "finance",
+    "eur"
+  ],
+  "author": "",
+  "license": "MIT",
+  "dependencies": {
+    "express": "^4.18.2",
+    "node-fetch": "^2.7.0"
+  }
+}

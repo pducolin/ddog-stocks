@@ -1,0 +1,281 @@
+let chart = null;
+let currentData = null;
+let currentTimeRange = 30; // Default to 1 month
+
+// Initialize the app
+document.addEventListener('DOMContentLoaded', () => {
+    // Set up time range button listeners
+    const timeButtons = document.querySelectorAll('.time-btn');
+    timeButtons.forEach(btn => {
+        btn.addEventListener('click', () => {
+            // Remove active class from all buttons
+            timeButtons.forEach(b => b.classList.remove('active'));
+            // Add active class to clicked button
+            btn.classList.add('active');
+            // Update current time range
+            currentTimeRange = parseInt(btn.dataset.days);
+            // Load new data
+            loadStockData();
+        });
+    });
+
+    // Initial load
+    loadStockData();
+});
+
+async function loadStockData() {
+    const loadingEl = document.getElementById('loading');
+    const errorEl = document.getElementById('error');
+
+    loadingEl.style.display = 'block';
+    errorEl.style.display = 'none';
+
+    try {
+        // Calculate date range
+        const endDate = new Date();
+        const startDate = new Date();
+        startDate.setDate(startDate.getDate() - currentTimeRange);
+
+        // Fetch stock data and exchange rate in parallel
+        const [stockData, exchangeRate] = await Promise.all([
+            fetchStockData('DDOG', startDate, endDate),
+            fetchExchangeRate()
+        ]);
+
+        // Data is already in EUR from the backend
+        currentData = stockData;
+
+        // Update chart and stats
+        updateChart(stockData);
+        updatePriceDisplay(stockData);
+        updateStats(stockData, exchangeRate);
+
+        loadingEl.style.display = 'none';
+    } catch (error) {
+        console.error('Error loading stock data:', error);
+        errorEl.textContent = `Error: ${error.message}`;
+        errorEl.style.display = 'block';
+        loadingEl.style.display = 'none';
+    }
+}
+
+async function fetchStockData(symbol, startDate, endDate) {
+    // Using local backend with cached data
+    const period1 = Math.floor(startDate.getTime() / 1000);
+    const period2 = Math.floor(endDate.getTime() / 1000);
+
+    const url = `/api/stock/${symbol}?period1=${period1}&period2=${period2}`;
+
+    const response = await fetch(url);
+
+    if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.error || 'Failed to fetch stock data');
+    }
+
+    const data = await response.json();
+
+    // Store last update time
+    document.getElementById('lastUpdate').textContent = new Date(data.cacheDate).toLocaleString();
+
+    // Data is already converted to EUR by the backend
+    return data.data.map(item => ({
+        date: item.date,
+        price: item.close, // Already in EUR
+        open: item.open,
+        high: item.high,
+        low: item.low,
+        exchangeRate: item.exchangeRate
+    }));
+}
+
+async function fetchExchangeRate() {
+    // Using local backend with cached data
+    const response = await fetch('/api/exchange-rate');
+
+    if (!response.ok) {
+        const error = await response.json();
+        throw new Error(error.error || 'Failed to fetch exchange rate');
+    }
+
+    const data = await response.json();
+    return data.rates.EUR;
+}
+
+function updatePriceDisplay(data) {
+    const prices = data.map(item => item.price);
+    const currentPrice = prices[prices.length - 1];
+    const firstPrice = prices[0];
+    const change = currentPrice - firstPrice;
+    const changePercent = (change / firstPrice) * 100;
+
+    // Update current price
+    document.getElementById('currentPrice').textContent = '€' + currentPrice.toFixed(2);
+
+    // Update price change
+    const priceChangeEl = document.getElementById('priceChange');
+    const changeArrowEl = document.getElementById('changeArrow');
+    const changeAmountEl = document.getElementById('changeAmount');
+    const changePercentEl = document.getElementById('changePercent');
+
+    if (change >= 0) {
+        priceChangeEl.className = 'price-change positive';
+        changeArrowEl.textContent = '▲';
+        changeAmountEl.textContent = '€' + change.toFixed(2);
+    } else {
+        priceChangeEl.className = 'price-change negative';
+        changeArrowEl.textContent = '▼';
+        changeAmountEl.textContent = '€' + Math.abs(change).toFixed(2);
+    }
+
+    changePercentEl.textContent = '(' + Math.abs(changePercent).toFixed(2) + '%)';
+}
+
+function updateChart(data) {
+    const ctx = document.getElementById('stockChart').getContext('2d');
+
+    if (chart) {
+        chart.destroy();
+    }
+
+    const labels = data.map(item => item.date);
+    const prices = data.map(item => item.price);
+
+    // Determine if prices are going up or down for color
+    const firstPrice = prices[0];
+    const lastPrice = prices[prices.length - 1];
+    const isPositive = lastPrice >= firstPrice;
+    const lineColor = isPositive ? '#0f9d58' : '#d93025';
+
+    chart = new Chart(ctx, {
+        type: 'line',
+        data: {
+            labels: labels,
+            datasets: [{
+                data: prices,
+                borderColor: lineColor,
+                backgroundColor: 'transparent',
+                borderWidth: 2,
+                fill: false,
+                tension: 0,
+                pointRadius: 0,
+                pointHoverRadius: 5,
+                pointHoverBackgroundColor: lineColor,
+                pointHoverBorderColor: '#fff',
+                pointHoverBorderWidth: 2
+            }]
+        },
+        options: {
+            responsive: true,
+            maintainAspectRatio: false,
+            interaction: {
+                mode: 'index',
+                intersect: false,
+            },
+            plugins: {
+                legend: {
+                    display: false
+                },
+                tooltip: {
+                    enabled: true,
+                    mode: 'index',
+                    intersect: false,
+                    backgroundColor: 'rgba(32, 33, 36, 0.95)',
+                    titleColor: '#fff',
+                    bodyColor: '#fff',
+                    borderColor: '#5f6368',
+                    borderWidth: 1,
+                    padding: 12,
+                    displayColors: false,
+                    titleFont: {
+                        size: 12,
+                        weight: 'normal'
+                    },
+                    bodyFont: {
+                        size: 14,
+                        weight: 'bold'
+                    },
+                    callbacks: {
+                        title: function(context) {
+                            return new Date(context[0].label).toLocaleDateString('en-US', {
+                                month: 'short',
+                                day: 'numeric',
+                                year: 'numeric'
+                            });
+                        },
+                        label: function(context) {
+                            return '€' + context.parsed.y.toFixed(2);
+                        }
+                    }
+                }
+            },
+            scales: {
+                y: {
+                    display: true,
+                    position: 'right',
+                    beginAtZero: false,
+                    ticks: {
+                        callback: function(value) {
+                            return '€' + value.toFixed(0);
+                        },
+                        font: {
+                            size: 11
+                        },
+                        color: '#5f6368',
+                        maxTicksLimit: 6
+                    },
+                    grid: {
+                        color: '#f1f3f4',
+                        drawBorder: false
+                    }
+                },
+                x: {
+                    display: true,
+                    ticks: {
+                        maxTicksLimit: 8,
+                        font: {
+                            size: 11
+                        },
+                        color: '#5f6368',
+                        callback: function(value, index) {
+                            const date = new Date(this.getLabelForValue(value));
+                            return date.toLocaleDateString('en-US', { month: 'short', day: 'numeric' });
+                        }
+                    },
+                    grid: {
+                        display: false
+                    }
+                }
+            }
+        }
+    });
+}
+
+function updateStats(data, exchangeRate) {
+    const prices = data.map(item => item.price);
+    const opens = data.map(item => item.open);
+    const highs = data.map(item => item.high);
+    const lows = data.map(item => item.low);
+
+    const currentPrice = prices[prices.length - 1];
+    const firstPrice = prices[0];
+    const change = currentPrice - firstPrice;
+    const changePercent = (change / firstPrice) * 100;
+    const highPrice = Math.max(...highs);
+    const lowPrice = Math.min(...lows);
+    const avgPrice = prices.reduce((sum, price) => sum + price, 0) / prices.length;
+    const openPrice = opens[0];
+
+    // Update stats
+    document.getElementById('statOpen').textContent = '€' + openPrice.toFixed(2);
+    document.getElementById('statHigh').textContent = '€' + highPrice.toFixed(2);
+    document.getElementById('statLow').textContent = '€' + lowPrice.toFixed(2);
+    document.getElementById('statAvg').textContent = '€' + avgPrice.toFixed(2);
+
+    const periodChangeEl = document.getElementById('statPeriodChange');
+    const changeText = (change >= 0 ? '+' : '') + '€' + change.toFixed(2) + ' (' + changePercent.toFixed(2) + '%)';
+    periodChangeEl.textContent = changeText;
+    periodChangeEl.style.color = change >= 0 ? '#0f9d58' : '#d93025';
+
+    document.getElementById('statExchangeRate').textContent = exchangeRate.toFixed(4);
+}
