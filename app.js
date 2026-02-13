@@ -1,6 +1,7 @@
 let chart = null;
 let currentData = null;
 let currentDataUSD = null;
+let currentExchangeRate = null;
 let currentTimeRange = 30; // Default to 1 month
 let showUSD = false;
 
@@ -31,6 +32,8 @@ document.addEventListener('DOMContentLoaded', () => {
 
         if (currentData && currentDataUSD) {
             updateChart(currentData, currentDataUSD);
+            updatePriceDisplay(currentData, currentDataUSD);
+            updateStats(currentData, currentDataUSD, currentExchangeRate);
         }
     });
 
@@ -60,11 +63,12 @@ async function loadStockData() {
         // Data is already in EUR from the backend
         currentData = stockData.eur;
         currentDataUSD = stockData.usd;
+        currentExchangeRate = exchangeRate;
 
         // Update chart and stats
         updateChart(currentData, currentDataUSD);
-        updatePriceDisplay(currentData);
-        updateStats(currentData, exchangeRate);
+        updatePriceDisplay(currentData, currentDataUSD);
+        updateStats(currentData, currentDataUSD, exchangeRate);
 
         loadingEl.style.display = 'none';
     } catch (error) {
@@ -131,15 +135,21 @@ async function fetchExchangeRate() {
     return data.rates.EUR;
 }
 
-function updatePriceDisplay(data) {
-    const prices = data.map(item => item.price);
-    const currentPrice = prices[prices.length - 1];
-    const firstPrice = prices[0];
-    const change = currentPrice - firstPrice;
-    const changePercent = (change / firstPrice) * 100;
+function updatePriceDisplay(dataEUR, dataUSD) {
+    const pricesEUR = dataEUR.map(item => item.price);
+    const currentPriceEUR = pricesEUR[pricesEUR.length - 1];
+    const firstPriceEUR = pricesEUR[0];
+    const changeEUR = currentPriceEUR - firstPriceEUR;
+    const changePercentEUR = (changeEUR / firstPriceEUR) * 100;
 
-    // Update current price
-    document.getElementById('currentPrice').textContent = '€' + currentPrice.toFixed(2);
+    // Update current price - show both EUR and USD if enabled
+    if (showUSD && dataUSD) {
+        const pricesUSD = dataUSD.map(item => item.price);
+        const currentPriceUSD = pricesUSD[pricesUSD.length - 1];
+        document.getElementById('currentPrice').textContent = '€' + currentPriceEUR.toFixed(2) + ' / $' + currentPriceUSD.toFixed(2);
+    } else {
+        document.getElementById('currentPrice').textContent = '€' + currentPriceEUR.toFixed(2);
+    }
 
     // Update price change
     const priceChangeEl = document.getElementById('priceChange');
@@ -147,17 +157,17 @@ function updatePriceDisplay(data) {
     const changeAmountEl = document.getElementById('changeAmount');
     const changePercentEl = document.getElementById('changePercent');
 
-    if (change >= 0) {
+    if (changeEUR >= 0) {
         priceChangeEl.className = 'price-change positive';
         changeArrowEl.textContent = '▲';
-        changeAmountEl.textContent = '€' + change.toFixed(2);
+        changeAmountEl.textContent = '€' + changeEUR.toFixed(2);
     } else {
         priceChangeEl.className = 'price-change negative';
         changeArrowEl.textContent = '▼';
-        changeAmountEl.textContent = '€' + Math.abs(change).toFixed(2);
+        changeAmountEl.textContent = '€' + Math.abs(changeEUR).toFixed(2);
     }
 
-    changePercentEl.textContent = '(' + Math.abs(changePercent).toFixed(2) + '%)';
+    changePercentEl.textContent = '(' + Math.abs(changePercentEUR).toFixed(2) + '%)';
 }
 
 function updateChart(dataEUR, dataUSD) {
@@ -336,31 +346,59 @@ function updateChart(dataEUR, dataUSD) {
     });
 }
 
-function updateStats(data, exchangeRate) {
-    const prices = data.map(item => item.price);
-    const opens = data.map(item => item.open);
-    const highs = data.map(item => item.high);
-    const lows = data.map(item => item.low);
+function updateStats(dataEUR, dataUSD, exchangeRate) {
+    const pricesEUR = dataEUR.map(item => item.price);
+    const opensEUR = dataEUR.map(item => item.open);
+    const highsEUR = dataEUR.map(item => item.high);
+    const lowsEUR = dataEUR.map(item => item.low);
 
-    const currentPrice = prices[prices.length - 1];
-    const firstPrice = prices[0];
-    const change = currentPrice - firstPrice;
-    const changePercent = (change / firstPrice) * 100;
-    const highPrice = Math.max(...highs);
-    const lowPrice = Math.min(...lows);
-    const avgPrice = prices.reduce((sum, price) => sum + price, 0) / prices.length;
-    const openPrice = opens[0];
+    const currentPriceEUR = pricesEUR[pricesEUR.length - 1];
+    const firstPriceEUR = pricesEUR[0];
+    const changeEUR = currentPriceEUR - firstPriceEUR;
+    const changePercentEUR = (changeEUR / firstPriceEUR) * 100;
+    const highPriceEUR = Math.max(...highsEUR);
+    const lowPriceEUR = Math.min(...lowsEUR);
+    const avgPriceEUR = pricesEUR.reduce((sum, price) => sum + price, 0) / pricesEUR.length;
+    const openPriceEUR = opensEUR[0];
 
-    // Update stats
-    document.getElementById('statOpen').textContent = '€' + openPrice.toFixed(2);
-    document.getElementById('statHigh').textContent = '€' + highPrice.toFixed(2);
-    document.getElementById('statLow').textContent = '€' + lowPrice.toFixed(2);
-    document.getElementById('statAvg').textContent = '€' + avgPrice.toFixed(2);
+    // Format stats with USD if enabled
+    if (showUSD && dataUSD) {
+        const pricesUSD = dataUSD.map(item => item.price);
+        const opensUSD = dataUSD.map(item => item.open);
+        const highsUSD = dataUSD.map(item => item.high);
+        const lowsUSD = dataUSD.map(item => item.low);
 
-    const periodChangeEl = document.getElementById('statPeriodChange');
-    const changeText = (change >= 0 ? '+' : '') + '€' + change.toFixed(2) + ' (' + changePercent.toFixed(2) + '%)';
-    periodChangeEl.textContent = changeText;
-    periodChangeEl.style.color = change >= 0 ? '#0f9d58' : '#d93025';
+        const currentPriceUSD = pricesUSD[pricesUSD.length - 1];
+        const firstPriceUSD = pricesUSD[0];
+        const changeUSD = currentPriceUSD - firstPriceUSD;
+        const changePercentUSD = (changeUSD / firstPriceUSD) * 100;
+        const highPriceUSD = Math.max(...highsUSD);
+        const lowPriceUSD = Math.min(...lowsUSD);
+        const avgPriceUSD = pricesUSD.reduce((sum, price) => sum + price, 0) / pricesUSD.length;
+        const openPriceUSD = opensUSD[0];
+
+        document.getElementById('statOpen').innerHTML = '€' + openPriceEUR.toFixed(2) + '<br><span style="color: #1a73e8;">$' + openPriceUSD.toFixed(2) + '</span>';
+        document.getElementById('statHigh').innerHTML = '€' + highPriceEUR.toFixed(2) + '<br><span style="color: #1a73e8;">$' + highPriceUSD.toFixed(2) + '</span>';
+        document.getElementById('statLow').innerHTML = '€' + lowPriceEUR.toFixed(2) + '<br><span style="color: #1a73e8;">$' + lowPriceUSD.toFixed(2) + '</span>';
+        document.getElementById('statAvg').innerHTML = '€' + avgPriceEUR.toFixed(2) + '<br><span style="color: #1a73e8;">$' + avgPriceUSD.toFixed(2) + '</span>';
+
+        const periodChangeEl = document.getElementById('statPeriodChange');
+        const changeTextEUR = (changeEUR >= 0 ? '+' : '') + '€' + changeEUR.toFixed(2) + ' (' + changePercentEUR.toFixed(2) + '%)';
+        const changeTextUSD = (changeUSD >= 0 ? '+' : '') + '$' + changeUSD.toFixed(2) + ' (' + changePercentUSD.toFixed(2) + '%)';
+        periodChangeEl.innerHTML = changeTextEUR + '<br><span style="color: #1a73e8;">' + changeTextUSD + '</span>';
+        periodChangeEl.style.color = changeEUR >= 0 ? '#0f9d58' : '#d93025';
+    } else {
+        // EUR only
+        document.getElementById('statOpen').textContent = '€' + openPriceEUR.toFixed(2);
+        document.getElementById('statHigh').textContent = '€' + highPriceEUR.toFixed(2);
+        document.getElementById('statLow').textContent = '€' + lowPriceEUR.toFixed(2);
+        document.getElementById('statAvg').textContent = '€' + avgPriceEUR.toFixed(2);
+
+        const periodChangeEl = document.getElementById('statPeriodChange');
+        const changeText = (changeEUR >= 0 ? '+' : '') + '€' + changeEUR.toFixed(2) + ' (' + changePercentEUR.toFixed(2) + '%)';
+        periodChangeEl.textContent = changeText;
+        periodChangeEl.style.color = changeEUR >= 0 ? '#0f9d58' : '#d93025';
+    }
 
     document.getElementById('statExchangeRate').textContent = exchangeRate.toFixed(4);
 }
